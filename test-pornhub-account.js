@@ -30,7 +30,7 @@ const calls = [];
 let logged = true;
 let mobile = false;
 let actorCount = 1;
-const card = '<li class="pcVideoListItem"><a href="/view_video.php?viewkey=account123">Account Video</a></li>';
+const card = '<li class="pcVideoListItem"><a href="/view_video.php?viewkey=account123" data-webm="https://kw.phncdn.com/account-preview.mp4">Account Video</a></li>';
 const c = { console, Widget: { http: { async get(target, options) {
     calls.push({ target, options });
     const signal = 'var isLoggedInUser = ' + Number(logged) + ';';
@@ -56,6 +56,7 @@ vm.runInContext(fs.readFileSync('forward-pornhub.js', 'utf8'), c);
         assert.equal(videos[0].link, 'video:account123');
         assert.equal(videos[0].headers.Referer, 'https://www.pornhub.com/');
         assert.equal(videos[0].headers.Cookie, undefined);
+        assert.equal(videos[0].previewUrl, 'https://kw.phncdn.com/account-preview.mp4');
         assert.equal(calls[calls.length - 1].options.params.page, 2);
     }
     for (const call of calls) {
@@ -82,7 +83,7 @@ vm.runInContext(fs.readFileSync('forward-pornhub.js', 'utf8'), c);
     }
     assert.equal(c.accountContent('<div class="subscriptionsVideosWrapper mobile"><ul class="videoList"></ul></div>', false, '/subscriptions'), '<ul class="videoList"></ul>');
     assert.throws(() => c.accountContent('<div class="subscriptionsVideosWrapper mobile"><ul class="videoList">' + card + '</ul></div>', false, '/recommended'), /结构未识别/);
-    assert.equal(c.WidgetMetadata.version, '1.2.11');
+    assert.equal(c.WidgetMetadata.version, '1.2.12');
     const favoritesModule = c.WidgetMetadata.modules.find(module => module.id === 'loadFavorites');
     const sortParam = favoritesModule.params.find(param => param.name === 'sortOrder');
     assert.equal(sortParam.value, 'original');
@@ -138,6 +139,13 @@ vm.runInContext(fs.readFileSync('forward-pornhub.js', 'utf8'), c);
     assert.equal(calls.length, updateStart + 1);
     const updateKey = Object.keys(cacheStore).find(key => key.includes(':cached:updates:1'));
     const oldUpdate = JSON.parse(cacheStore[updateKey]);
+    oldUpdate.items[0].previewUrl += '?validto=1';
+    cacheStore[updateKey] = JSON.stringify(oldUpdate);
+    const [staleClip] = await c.loadFavoriteUpdates({ accountUsername: 'cached' });
+    assert.equal(staleClip.previewUrl, undefined);
+    assert.equal(staleClip.trailers, undefined);
+    assert.equal(staleClip.link, 'video:account123');
+    assert.equal(calls.length, updateStart + 1);
     oldUpdate.savedAt = Date.now() - 6 * 60 * 1000;
     cacheStore[updateKey] = JSON.stringify(oldUpdate);
     await c.loadFavoriteUpdates({ accountUsername: 'cached' });

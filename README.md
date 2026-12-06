@@ -58,6 +58,12 @@ https://cn.pornhub.com/view_video.php?viewkey=...
 - `senplayer-pornhub.js`：HTML 响应注入与 SenPlayer 跳转脚本
 - `senplayer-pornhub-request.js`：SenPlayer MP4 CDN 请求头修正脚本
 
+## 视频片段预览（1.2.12）
+
+刷新视频列表后，可尝试长按视频卡片；若没有反应，打开影片详情查看客户端是否展示预告片入口。脚本提供 `previewUrl` / `trailers`，不控制客户端手势。仅提取同一 viewkey 链接内的 `data-mediabook` / `data-webm`，或详情结构化数据中明确的 trailer；不会预下载视频，也不会用正片或其他影片代替。没有可确认的片段时保留原卡片。
+
+详情可短暂复用同一 JS 上下文最近解析的对应卡片；客户端另起上下文、地址失效或站点未提供对应片段时，详情可能没有预告。关注更新可强制刷新一次以替换旧列表。WebM/HLS/MP4 的解码、预告入口及长按效果尚未在客户端验证；正片取链和切集逻辑不变。
+
 ## Pornhub 账号内容与 Loon 登录桥接（1.2.11）
 
 `1.2.11` 增加公开演员 `aboutMeSection` 简介，剧集详情保留简介与已加载集数；未提供简介时不编造。视频列表/分集描述统一标注观看、时长及页面明确提供的日期或相对时间，补充桌面 views 结构。具体视频详情解析 JSON-LD VideoObject 的 WatchAction 观看数、uploadDate，并返回标准 releaseDate、durationText。数据缺失留空，不通过 URL 推断日期；不会逐集预取详情。

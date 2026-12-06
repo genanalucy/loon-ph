@@ -1,7 +1,7 @@
 WidgetMetadata = {
     id: "forward.pornhub",
     title: "Pornhub",
-    version: "1.2.11",
+    version: "1.2.12",
     requiredVersion: "0.0.1",
     description: "Pornhub 公开热门、搜索、播放、相关推荐与创作者作品",
     author: "genanalucy",
@@ -280,6 +280,47 @@ function videoCoverFromCard(card) {
     return "";
 }
 
+// 只在当前 JS 上下文短暂复用卡片片段；不把播放地址写入详情 link。
+const recentPreviews = new Map();
+
+function validPreview(value) {
+    const url = String(value || "").trim().replace(/^\/\//, "https://");
+    if (!/^https:\/\/(?:[a-z\d-]+\.)*(?:phncdn\.com|pornhub\.com)\/[^\s?#\\]+\.(?:webm|mp4|m3u8)(?:\?[^\s#\\]*)?$/i.test(url)) return "";
+    const expires = url.match(/[?&~](?:validto|exp)=(\d+)(?:[&~]|$)/i);
+    return expires && Number(expires[1]) * 1000 <= Date.now() ? "" : url;
+}
+
+function cardPreview(html, key) {
+    const links = String(html).match(/<a\b[^>]*>[\s\S]*?<\/a>/gi) || [];
+    for (const link of links) {
+        const open = link.slice(0, link.indexOf(">") + 1);
+        const href = attrValue(open, "href");
+        if (!/^(?:(?:https?:)?\/\/(?:[a-z]+\.)?pornhub\.com)?\/view_video\.php\?/i.test(href) || viewKeyFromUrl(href) !== key) continue;
+        const tags = [open].concat(link.match(/<(?:img|video)\b[^>]*>/gi) || []);
+        for (const tag of tags) {
+            for (const name of ["data-mediabook", "data-webm"]) {
+                const url = validPreview(attrValue(tag, name));
+                if (url) return url;
+            }
+        }
+    }
+    return "";
+}
+
+function rememberPreview(key, url) {
+    recentPreviews.delete(key);
+    recentPreviews.set(key, { url, at: Date.now() });
+    if (recentPreviews.size > 200) recentPreviews.delete(recentPreviews.keys().next().value);
+}
+
+function attachPreview(item, url) {
+    if (url) {
+        item.previewUrl = url;
+        item.trailers = [{ url, coverUrl: item.coverUrl }];
+    }
+    return item;
+}
+
 function videoItemFromCard(card) {
     const urlMatch = card.match(/href\s*=\s*["']([^"']*view_video\.php\?viewkey=[^"']+)["']/i);
     const key = viewKeyFromUrl(urlMatch && urlMatch[1]);
@@ -301,8 +342,9 @@ function videoItemFromCard(card) {
     const dateMatch = card.match(/<time\b[^>]*datetime\s*=\s*["']([^"']+)["']/i);
     const addedMatch = card.match(/<(?:var|span)\b[^>]*class\s*=\s*["'][^"']*\badded\b[^"']*["'][^>]*>([^<]*)/i);
     if (!title) return null;
-
-    return {
+    const preview = cardPreview(card, key);
+    if (preview) rememberPreview(key, preview);
+    return attachPreview({
         id: key,
         type: "url",
         title,
@@ -317,7 +359,7 @@ function videoItemFromCard(card) {
             title: cleanText(uploaderMatch[2]),
             role: "创作者"
         }] : []
-    };
+    }, preview);
 }
 
 function parseVideoCards(html) {
@@ -555,7 +597,13 @@ async function cachedAccountItems(kind, params, ttl, loader) {
             const data = typeof cached === "string" ? JSON.parse(cached) : cached;
             const age = data ? Date.now() - data.savedAt : NaN;
             if (data && Number.isFinite(age) && age >= 0 && age < ttl && Array.isArray(data.items)) {
-                return JSON.parse(JSON.stringify(data.items));
+                const items = JSON.parse(JSON.stringify(data.items));
+                if (kind === "updates") for (const item of items) {
+                    if (!item.previewUrl) continue;
+                    if (validPreview(item.previewUrl)) rememberPreview(item.id, item.previewUrl);
+                    else { delete item.previewUrl; delete item.trailers; }
+                }
+                return items;
             }
         } catch (_) { /* 损坏缓存按未命中处理。 */ }
     }
@@ -817,7 +865,10 @@ async function loadDetail(link) {
     const published = String(schema.uploadDate || "");
     const seconds = Number(flashvars.video_duration || 0);
     const durationText = durationLabel(seconds);
-    return {
+    const remembered = recentPreviews.get(key);
+    const preview = validPreview(schema.trailer && schema.trailer.contentUrl) ||
+        (remembered && Date.now() - remembered.at < 300000 ? validPreview(remembered.url) : "") || cardPreview(html, key);
+    return attachPreview({
         id: key,
         type: "url",
         title: cleanText(video.videoTitle || flashvars.video_title || schema.name || "Pornhub Video"),
@@ -830,7 +881,7 @@ async function loadDetail(link) {
         link: linkForVideo(key),
         peoples: creator ? [creator] : [],
         relatedItems: relatedItemsFromPage(html)
-    };
+    }, preview);
 }
 
 async function resolveRemoteDefinitions(definitions) {

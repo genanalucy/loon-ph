@@ -2,10 +2,11 @@ const assert = require("assert/strict");
 const fs = require("fs");
 const vm = require("vm");
 
+const clip = 'https://kw.phncdn.com/sample/abc123.webm?sig=a%2Fb&validto=4102444800';
 const homeCard = `
 <img id="getAvatar" src="//img.example/avatar.jpg">
 <div class="positionRelative videoWrapper js-video-element">
-  <a class="imageLink" href="/view_video.php?viewkey=abc123" data-poster="https://img.example/home.jpg"><img class="videoThumb" src="https://img.example/home.jpg"></a>
+  <a class="imageLink" href="/view_video.php?viewkey=abc123" data-poster="https://img.example/home.jpg"><img class="videoThumb" src="https://img.example/home.jpg" data-mediabook="${clip.replace('&', '&amp;')}"></a>
   <div class="duration"><span class="bgEffect time">12:34</span></div>
   <div class="videoUploaderBlock"><a class="uploaderLink" href="/pornstar/alice">Alice</a></div>
   <div class="videoViews"><i></i>123K</div>
@@ -69,6 +70,17 @@ vm.runInContext(fs.readFileSync("./forward-pornhub.js", "utf8"), sandbox);
 
 (async () => {
   const list = await sandbox.loadList({ page: 1 });
+  assert.equal(calls.length, 1, '列表不额外请求片段');
+  assert.equal(list[0].previewUrl, clip);
+  assert.equal(list[0].trailers[0].url, clip);
+  assert.equal(list[0].videoUrl, undefined);
+  assert.equal(sandbox.cardPreview('<a href="/view_video.php?viewkey=other"><img data-mediabook="'+clip+'"></a>', 'abc123'), '');
+  assert.equal(sandbox.cardPreview('<a href="/view_video.php?viewkey=abc123"><video src="'+clip+'"></video></a>', 'abc123'), '');
+  assert.equal(sandbox.cardPreview('<a href="/view_video.php?viewkey=abc123" data-webm="//ew.phncdn.com/p.mp4"></a>', 'abc123'), 'https://ew.phncdn.com/p.mp4');
+  for (const url of ['https://kw.phncdn.com.evil.test/x.mp4', 'https://kw.phncdn.com/x.jpg', 'https://kw.phncdn.com/x.webm?hdnea=st=1~exp=2~hmac=a']) {
+    assert.equal(sandbox.validPreview(url), '');
+  }
+  assert.equal((await sandbox.loadDetail('video:unrelated')).trailers, undefined);
   assert.equal(list.length, 1);
   assert.equal(list[0].type, "url");
   assert.equal(list[0].link, "video:abc123");
@@ -77,6 +89,8 @@ vm.runInContext(fs.readFileSync("./forward-pornhub.js", "utf8"), sandbox);
 
   const detailItem = await sandbox.loadDetail("video:abc123");
   assert.equal(detailItem.title, "Example Video");
+  assert.equal(detailItem.trailers[0].url, clip);
+  assert.equal(detailItem.trailers[0].coverUrl, detailItem.coverUrl);
   assert.equal(detailItem.duration, 754);
   assert.equal(detailItem.peoples[0].id, "creator:pornstar/alice");
   assert.equal(detailItem.relatedItems[0].link, "video:related1");
@@ -100,6 +114,7 @@ vm.runInContext(fs.readFileSync("./forward-pornhub.js", "utf8"), sandbox);
   assert.equal(firstSeason.episodeItems.length, 1);
   assert.equal(firstSeason.episodeItems[0].link, "video:abc123");
   assert.equal(firstSeason.episodeItems[0].episode, 1);
+  assert.equal(firstSeason.episodeItems[0].previewUrl, clip);
   assert.equal(firstSeason.episodeItems[0].playerType, "app");
   const episodeResources = await sandbox.loadResource(firstSeason.episodeItems[0]);
   assert.equal(episodeResources[0].url, "https://cdn.example/1080.mp4");
@@ -116,7 +131,7 @@ vm.runInContext(fs.readFileSync("./forward-pornhub.js", "utf8"), sandbox);
   assert.equal(favorites[0].link, "creator:pornstar/alice");
   assert.equal(favorites[1].link, "creator:model/bob");
 
-  assert.equal(sandbox.WidgetMetadata.version, "1.2.11");
+  assert.equal(sandbox.WidgetMetadata.version, "1.2.12");
   const creatorWallModule = sandbox.WidgetMetadata.modules.find(module => module.id === "loadCreatorWall");
   assert.equal(sandbox.WidgetMetadata.modules.length, 8);
   assert.equal(creatorWallModule.cacheDuration, 0);
