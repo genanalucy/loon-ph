@@ -19,6 +19,7 @@ const relatedRows = [[
 ]];
 
 const detail = `
+<script type="application/ld+json">{"@type":"VideoObject","uploadDate":"2025-06-09T12:00:00Z","interactionStatistic":[{"interactionType":"https://schema.org/WatchAction","userInteractionCount":123456}]}</script>
 <script>var VIDEO_SHOW = {"videoTitle":"Example Video","videoImage":"https://img.example/detail.jpg"};</script>
 <script>var flashvars_1 = {"video_duration":754,"mediaDefinitions":[{"quality":"720","height":720,"format":"hls","videoUrl":"https://media.example/720.m3u8"},{"quality":"1080","height":1080,"format":"hls","videoUrl":"https://media.example/1080.m3u8"},{"format":"mp4","remote":true,"videoUrl":"https://www.pornhub.com/video/get_media?token=example"}]};</script>
 <script>var MODEL_PROFILE = {"username":"Alice","modelProfileLink":"/pornstar/alice"};</script>
@@ -115,7 +116,7 @@ vm.runInContext(fs.readFileSync("./forward-pornhub.js", "utf8"), sandbox);
   assert.equal(favorites[0].link, "creator:pornstar/alice");
   assert.equal(favorites[1].link, "creator:model/bob");
 
-  assert.equal(sandbox.WidgetMetadata.version, "1.2.10");
+  assert.equal(sandbox.WidgetMetadata.version, "1.2.11");
   const creatorWallModule = sandbox.WidgetMetadata.modules.find(module => module.id === "loadCreatorWall");
   assert.equal(sandbox.WidgetMetadata.modules.length, 8);
   assert.equal(creatorWallModule.cacheDuration, 0);
@@ -288,5 +289,23 @@ vm.runInContext(fs.readFileSync("./forward-pornhub.js", "utf8"), sandbox);
     assert.equal((await sandbox.loadResource(params)).length, 0);
     assert.equal(calls.length, count, '无效分集不能请求或猜测影片');
   }
+  assert.ok(detailItem.description.includes('观看：123456'));
+  assert.ok(detailItem.description.includes('时长：12:34'));
+  assert.equal(detailItem.releaseDate, '2025-06-09');
+  const biographyHtml = '<section class="aboutMeSection"><div class="title">About Actor</div><div>Public biography &amp; interests</div></section>';
+  assert.equal(sandbox.creatorBiography(biographyHtml), 'Public biography & interests');
+  sandbox.Widget.storage.set('creator-page:model/bio', biographyHtml + homeCard);
+  const bioDetail = await sandbox.loadDetail('creator:model/bio');
+  assert.ok(bioDetail.description.includes('Public biography & interests'));
+  assert.ok(bioDetail.description.includes('单季'));
+  const desktopMeta = homeCard.replace('<div class="videoViews"><i></i>123K</div>', '<span class="views"><var>456K</var> views</span><time datetime="2025-01-02"></time>');
+  const metaItem = sandbox.parseVideoCards(desktopMeta)[0];
+  assert.ok(metaItem.description.includes('观看：456K'));
+  assert.equal(metaItem.releaseDate, '2025-01-02');
+  const recHtml = '<header>' + homeCard.replace(/abc123/g, 'navWrong') + '</header><ul id="relatedVideosListing">' + homeCard + '</ul>';
+  assert.equal(sandbox.relatedItemsFromPage(recHtml).length, 1);
+  assert.equal(sandbox.relatedItemsFromPage(recHtml)[0].link, 'video:abc123');
+  assert.equal(sandbox.relatedItemsFromPage('<header>' + homeCard + '</header>').length, 0);
+  assert.equal(sandbox.relatedItemsFromPage('var relatedVideosData = [broken]; var x=1;' + recHtml)[0].link, 'video:abc123');
   console.log("✅ Forward Pornhub mock test passed", { calls: calls.length });
 })().catch(error => { console.error("❌", error); process.exit(1); });

@@ -58,7 +58,11 @@ https://cn.pornhub.com/view_video.php?viewkey=...
 - `senplayer-pornhub.js`：HTML 响应注入与 SenPlayer 跳转脚本
 - `senplayer-pornhub-request.js`：SenPlayer MP4 CDN 请求头修正脚本
 
-## Pornhub 账号内容与 Loon 登录桥接（1.2.10）
+## Pornhub 账号内容与 Loon 登录桥接（1.2.11）
+
+`1.2.11` 增加公开演员 `aboutMeSection` 简介，剧集详情保留简介与已加载集数；未提供简介时不编造。视频列表/分集描述统一标注观看、时长及页面明确提供的日期或相对时间，补充桌面 views 结构。具体视频详情解析 JSON-LD VideoObject 的 WatchAction 观看数、uploadDate，并返回标准 releaseDate、durationText。数据缺失留空，不通过 URL 推断日期；不会逐集预取详情。
+
+视频详情相关推荐继续使用 `relatedItems`：优先既有 relatedVideosData，否则仅解析 relatedVideosListing / recommendedVideosListing，取消扫描整页的宽泛兜底，避免混入导航。实际公开网页简介、上传日期与推荐容器解析，以及字段、导航隔离、账号和切集回归均已验证；客户端字段显示、手机版其他演员简介结构仍待确认。关注缓存中的描述在 TTL 到期或强刷后更新，账号桥接、缓存有效期、50 集聚合及切集映射不变。
 
 `1.2.10` 修复“我的关注”演员剧集聚合仍使用主页分页的问题：分集从完整作品入口第 1 页开始，复用普通演员列表的桌面作品分页，最多 5 页 / 50 部，不混用主页预览。主页 HTML 仅用于演员姓名与头像。保留分集 ID 和切集映射；首个作品页失败正常报错，后续页失败保留已取得的分集。不改普通人物影片列表、账号桥接或关注缓存。
 

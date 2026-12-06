@@ -1,7 +1,7 @@
 WidgetMetadata = {
     id: "forward.pornhub",
     title: "Pornhub",
-    version: "1.2.10",
+    version: "1.2.11",
     requiredVersion: "0.0.1",
     description: "Pornhub 公开热门、搜索、播放、相关推荐与创作者作品",
     author: "genanalucy",
@@ -199,6 +199,43 @@ function writeCreatorCache(path, html) {
     Widget.storage.set(creatorCacheKey(path), html);
 }
 
+function creatorBiography(html) {
+    const section = String(html || "").match(/<section\b[^>]*class\s*=\s*["'][^"']*\baboutMeSection\b[^"']*["'][^>]*>([\s\S]*?)<\/section>/i);
+    if (!section) return "";
+    return cleanText(section[1].replace(/<div\b[^>]*class\s*=\s*["'][^"']*\btitle\b[^"']*["'][^>]*>[\s\S]*?<\/div>/i, ""));
+}
+
+function videoDescription(views, duration, published) {
+    return [views ? "观看：" + cleanText(views) : "", duration ? "时长：" + cleanText(duration) : "",
+        published ? "发布：" + cleanText(published) : ""].filter(Boolean).join("\n");
+}
+
+function durationLabel(seconds) {
+    const n = Math.floor(Number(seconds));
+    return Number.isFinite(n) && n > 0 ? Math.floor(n / 60) + ":" + String(n % 60).padStart(2, "0") : "";
+}
+
+function videoSchema(html) {
+    const scripts = String(html).match(/<script\b[^>]*>[\s\S]*?<\/script>/gi) || [];
+    function find(value) {
+        if (!value || typeof value !== "object") return null;
+        if (Array.isArray(value)) {
+            for (const item of value) { const result = find(item); if (result) return result; }
+            return null;
+        }
+        if (value["@type"] === "VideoObject" || Array.isArray(value["@type"]) && value["@type"].includes("VideoObject")) return value;
+        return find(value["@graph"]);
+    }
+    for (const script of scripts) {
+        if (attrValue(script.slice(0, script.indexOf(">") + 1), "type") !== "application/ld+json") continue;
+        try {
+            const result = find(JSON.parse(script.slice(script.indexOf(">") + 1, script.lastIndexOf("</script>"))));
+            if (result) return result;
+        } catch (_) { /* 尝试下一段结构化数据。 */ }
+    }
+    return {};
+}
+
 function creatorItem(path, html) {
     const titleMatch = String(html || "").match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i) ||
         String(html || "").match(/<title[^>]*>\s*([^<|]+?)(?:\s*[|-]|<)/i);
@@ -218,7 +255,7 @@ function creatorItem(path, html) {
         posterPath: portrait,
         backdropPath: portrait,
         headers: phHeaders(),
-        description: "演员作品集 · 点击查看分集影片",
+        description: creatorBiography(html) || "演员作品集 · 点击查看分集影片",
         link: linkForCreator(path)
     };
 }
@@ -259,7 +296,10 @@ function videoItemFromCard(card) {
     const title = cleanText(titledLink && titledLink[1]) || fallbackTitles.sort((a, b) => b.length - a.length)[0] || "";
     const durationMatch = card.match(/class\s*=\s*["'][^"']*\b(?:time|duration)\b[^"']*["'][^>]*>([^<]*)<\/(?:span|var)>/i);
     const uploaderMatch = card.match(/<a\b[^>]*class\s*=\s*["'][^"']*uploaderLink[^"']*["'][^>]*href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i);
-    const viewMatch = card.match(/class\s*=\s*["'][^"']*videoViews[^"']*["'][^>]*>[\s\S]*?<\/i>\s*([^<]+)/i);
+    const viewMatch = card.match(/class\s*=\s*["'][^"']*videoViews[^"']*["'][^>]*>[\s\S]*?<\/i>\s*([^<]+)/i) ||
+        card.match(/class\s*=\s*["'][^"']*\bviews\b[^"']*["'][^>]*>\s*(?:<var[^>]*>)?\s*([^<]+)/i);
+    const dateMatch = card.match(/<time\b[^>]*datetime\s*=\s*["']([^"']+)["']/i);
+    const addedMatch = card.match(/<(?:var|span)\b[^>]*class\s*=\s*["'][^"']*\badded\b[^"']*["'][^>]*>([^<]*)/i);
     if (!title) return null;
 
     return {
@@ -269,7 +309,8 @@ function videoItemFromCard(card) {
         coverUrl: videoCoverFromCard(card),
         headers: phHeaders(),
         durationText: cleanText(durationMatch && durationMatch[1]),
-        description: cleanText(viewMatch && viewMatch[1]),
+        description: videoDescription(viewMatch && viewMatch[1], durationMatch && durationMatch[1], dateMatch && dateMatch[1] || addedMatch && addedMatch[1]),
+        releaseDate: dateMatch ? cleanText(dateMatch[1]).slice(0, 10) : "",
         link: linkForVideo(key),
         peoples: uploaderMatch ? [{
             id: linkForCreator(uploaderMatch[1]),
@@ -331,9 +372,23 @@ function extractFlashvars(html) {
     return match ? extractAssignedJson(html.slice(match.index), match[0].match(/flashvars_[A-Za-z0-9_]+/)[0]) : null;
 }
 
+function scopedRelatedVideos(html) {
+    const lists = String(html).match(/<ul\b[^>]*>[\s\S]*?<\/ul>/gi) || [];
+    const seen = {};
+    const items = [];
+    for (const list of lists) {
+        const id = attrValue(list.slice(0, list.indexOf(">") + 1), "id");
+        if (!["relatedVideosListing", "recommendedVideosListing"].includes(id)) continue;
+        for (const item of parseVideoCards(list)) {
+            if (!seen[item.id]) { seen[item.id] = true; items.push(item); }
+        }
+    }
+    return items;
+}
+
 function relatedItemsFromPage(html) {
     const dataMatch = /var\s+relatedVideosData\s*=\s*(\[[\s\S]*?\]);\s*(?:var|<\/script)/.exec(html);
-    if (!dataMatch) return parseVideoCards(html);
+    if (!dataMatch) return scopedRelatedVideos(html);
     try {
         const rows = JSON.parse(dataMatch[1]);
         return rows.map(row => {
@@ -347,13 +402,13 @@ function relatedItemsFromPage(html) {
                 coverUrl: absoluteUrl(row[10] && row[10].highResThumb ? row[10].highResThumb : row[0]),
                 headers: phHeaders(),
                 durationText: cleanText(row[2]),
-                description: row[5] ? String(row[5]) + " views" : "",
+                description: videoDescription(row[5] ? String(row[5]) : "", row[2], ""),
                 link: linkForVideo(key),
                 peoples: creatorPath ? [{ id: linkForCreator(creatorPath), title: cleanText(row[7]), role: "创作者" }] : []
             };
         }).filter(Boolean);
     } catch (_) {
-        return parseVideoCards(html);
+        return scopedRelatedVideos(html);
     }
 }
 
@@ -709,7 +764,7 @@ async function creatorEpisodesDetail(path) {
     if (!videos.length) throw new Error("未找到该演员的公开影片；请刷新或检查主页");
     saveCreatorEpisodes(path, videos.map(video => video.id));
     return Object.assign(creator, {
-        description: "演员作品集 · 单季 " + videos.length + " 集（最多 50 集）",
+        description: [creatorBiography(html), "演员作品集 · 单季 " + videos.length + " 集（最多 50 集）"].filter(Boolean).join("\n\n"),
         episodeItems: videos.map((video, index) => Object.assign({}, video, {
             id: linkForVideo(video.id),
             mediaType: "tv", season: 1, episode: index + 1, playerType: "app",
@@ -755,14 +810,23 @@ async function loadDetail(link) {
             };
         } catch (_) {}
     }
+    const schema = videoSchema(html);
+    const statistics = Array.isArray(schema.interactionStatistic) ? schema.interactionStatistic : schema.interactionStatistic ? [schema.interactionStatistic] : [];
+    const watch = statistics.find(stat => /WatchAction$/.test(String(stat && stat.interactionType || "")));
+    const views = watch && watch.userInteractionCount;
+    const published = String(schema.uploadDate || "");
+    const seconds = Number(flashvars.video_duration || 0);
+    const durationText = durationLabel(seconds);
     return {
         id: key,
         type: "url",
-        title: cleanText(video.videoTitle || flashvars.video_title || "Pornhub Video"),
+        title: cleanText(video.videoTitle || flashvars.video_title || schema.name || "Pornhub Video"),
         coverUrl: absoluteUrl(video.videoImage || flashvars.image_url || flashvars.poster_url || ""),
         headers: phHeaders(),
-        description: "",
-        duration: Number(flashvars.video_duration || 0) || undefined,
+        description: videoDescription(views != null ? String(views) : "", durationText, published.slice(0, 10)),
+        releaseDate: published.slice(0, 10),
+        durationText,
+        duration: seconds || undefined,
         link: linkForVideo(key),
         peoples: creator ? [creator] : [],
         relatedItems: relatedItemsFromPage(html)
