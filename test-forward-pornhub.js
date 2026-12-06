@@ -34,17 +34,20 @@ const sandbox = {
         calls.push({ url, options });
         if (url.endsWith("/view_video.php")) return { data: detail };
         if (url.includes("/video/get_media")) return { data: [{ quality: "1080", height: 1080, format: "mp4", videoUrl: "https://cdn.example/1080.mp4" }] };
-        if (url.endsWith("/model/failing") && options.params.page) throw new Error("page failed");
-        if (url.endsWith("/model/fifty")) {
+        if (url.endsWith('/model/first-fail/videos')) throw new Error('first works page failed');
+        if (url.endsWith("/model/failing/videos") && options.params.page > 1) throw new Error("page failed");
+        if (url.endsWith("/model/fifty/videos")) {
           const start = (Number(options.params.page || 1) - 1) * 20;
           return { data: Array.from({ length: 20 }, (_, i) => homeCard.replace(/abc123/g, "clip" + (start + i))).join("") };
         }
-        if (url.endsWith("/model/seasons")) {
+        if (url.endsWith("/model/seasons/videos")) {
           const page = Number(options.params.page || 1);
           const start = (page - 1) * 20;
           return { data: Array.from({ length: Math.max(0, Math.min(20, 45 - start)) }, (_, index) =>
             homeCard.replace(/abc123/g, "seasonVideo" + (start + index + 1))).join("") };
         }
+        if (url.endsWith('/model/series/videos')) return { data: homeCard + homeCard.replace(/abc123/g, 'episode2') };
+        if (url.endsWith('/model/fifty')) return { data: Array.from({ length: 21 }, (_, i) => homeCard.replace(/abc123/g, 'preview' + i)).join('') };
         if (url.endsWith("/model/target/videos")) {
           const page = Number(options.params.page || 1);
           return { data: page > 2 ? '<html>No more videos</html>' : '<h1>Target Creator</h1><ul id="mostRecentVideosSection">' +
@@ -105,14 +108,14 @@ vm.runInContext(fs.readFileSync("./forward-pornhub.js", "utf8"), sandbox);
   const callsBeforeCachedDetail = calls.length;
   const cachedCreatorDetail = await sandbox.loadDetail("creator:model/creator-cache");
   assert.equal(cachedCreatorDetail.episodeItems[0].link, "video:abc123");
-  assert.equal(calls.length, callsBeforeCachedDetail + 1);
+  assert.equal(calls.length, callsBeforeCachedDetail + 2);
 
   const favorites = await sandbox.loadManualFavorites({ favoriteCreators: "https://www.pornhub.com/pornstar/alice\n/model/bob\ninvalid" });
   assert.equal(favorites.length, 2);
   assert.equal(favorites[0].link, "creator:pornstar/alice");
   assert.equal(favorites[1].link, "creator:model/bob");
 
-  assert.equal(sandbox.WidgetMetadata.version, "1.2.9");
+  assert.equal(sandbox.WidgetMetadata.version, "1.2.10");
   const creatorWallModule = sandbox.WidgetMetadata.modules.find(module => module.id === "loadCreatorWall");
   assert.equal(sandbox.WidgetMetadata.modules.length, 8);
   assert.equal(creatorWallModule.cacheDuration, 0);
@@ -208,9 +211,17 @@ vm.runInContext(fs.readFileSync("./forward-pornhub.js", "utf8"), sandbox);
   const fifty = await sandbox.loadDetail("creator:model/fifty");
   assert.equal(fifty.episodeItems.length, 50);
   assert.equal(fifty.episodeItems[49].link, "video:clip49");
-  assert.equal(calls.length - fiftyCalls, 3);
+  assert.equal(calls.length - fiftyCalls, 4);
+  const fiftyRequests = calls.slice(fiftyCalls).filter(call => call.url.endsWith('/model/fifty/videos'));
+  assert.deepEqual(fiftyRequests.map(call => call.options.params.page), [1, 2, 3]);
+  assert.ok(fiftyRequests.every(call => call.options.params.o === 'mr'));
+  assert.ok(fifty.episodeItems.every(item => !item.link.includes('preview')));
+  assert.equal(fifty.episodeItems[20].link, 'video:clip20');
+  assert.equal(fifty.episodeItems[20].episode, 21);
   const partial = await sandbox.loadDetail("creator:model/failing");
   assert.equal(partial.episodeItems.length, 1);
+  await assert.rejects(sandbox.loadDetail('creator:model/first-fail'), /first works page failed/);
+  assert.equal(sandbox.Widget.storage.get('ph-episode-map:v1:model/first-fail'), undefined);
   const desktop = homeCard.replace('<div class="positionRelative videoWrapper js-video-element">', '<li class="pcVideoListItem videoblock">').replace(/<\/div>\s*$/, '</li>');
   assert.equal(sandbox.parseVideoCards(desktop)[0].link, "video:abc123");
   const scoped = '<li class="pcVideoListItem">' + homeCard.replace(/abc123/g, "navVideo") + '</li>' +

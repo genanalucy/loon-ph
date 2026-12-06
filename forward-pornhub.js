@@ -1,7 +1,7 @@
 WidgetMetadata = {
     id: "forward.pornhub",
     title: "Pornhub",
-    version: "1.2.9",
+    version: "1.2.10",
     requiredVersion: "0.0.1",
     description: "Pornhub 公开热门、搜索、播放、相关推荐与创作者作品",
     author: "genanalucy",
@@ -688,13 +688,12 @@ async function creatorEpisodesDetail(path) {
     const seen = {};
     // 最多抓取 5 页、50 部；后续页失败不能丢弃已加载的分集。
     for (let page = 1; page <= 5 && videos.length < 50; page += 1) {
-        let pageHtml = html;
-        if (page > 1) {
-            try { pageHtml = await requestPage("/" + path, { page }); }
-            catch (error) {
-                console.warn("[Pornhub] 后续作品加载失败，保留已有分集:", String(error));
-                break;
-            }
+        let pageHtml;
+        try { pageHtml = await requestCreatorVideoPage(path, page); }
+        catch (error) {
+            if (!videos.length) throw error;
+            console.warn("[Pornhub] 后续作品加载失败，保留已有分集:", String(error));
+            break;
         }
         const items = creatorPageVideos(pageHtml);
         let added = 0;
